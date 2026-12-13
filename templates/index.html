@@ -1,4 +1,3 @@
-
 <!DOCTYPE html>
 <html lang="pl">
 <head>
@@ -9,49 +8,250 @@
 </head>
 <body>
 
-    <div class="container">
-        <header>
-            <h1>✈️ AI Travel Assistant</h1>
-            <p>Twój inteligentny asystent podróży</p>
-        </header>
-
-        <div id="chat">
-            <div class="bot-message">
-                Cześć! Jestem Twoim AI Travel Assistant.
-                Dokąd chciałabyś się wybrać?
+    <div class="app">
+        <aside class="sidebar">
+            <div class="sidebar-header">
+                <h2>✈️ Travel AI</h2>
+                <button onclick="resetChat()" class="new-chat">+ Nowa rozmowa</button>
             </div>
-        </div>
+            <h3>Historia rozmów</h3>
+            <div id="conversation-list"></div>
+        </aside>
+        <main class="main">
+            <header class="chat-header">
+                <div>
+                    <h1>AI Travel Assistant</h1>
+                    <p>Twój inteligentny asystent podróży</p>
+                </div>
+                <div class="status">
+                    <span class="status-dot"></span>
+                    AI Assistant
+                </div>
+            </header>
+            <div id="chat">
+                <div class="bot-message">
+                    Cześć! Jestem Twoim AI Travel Assistant. ✈️
 
-        <div class="input-area">
-            <input type="text" id="message" placeholder="Napisz wiadomość...">
-            <button onclick="sendMessage()">Wyślij</button>
-        </div>
+                    Mogę pomóc Ci zaplanować podróż, oszacować budżet,
+                    porównać kierunki i przygotować listę rzeczy do spakowania.
+
+                    Dokąd chciałabyś się wybrać?
+                </div>
+            </div>
+            <div class="suggestions">
+                <button onclick="ustawWiadomosc('Zaplanuj mi 5-dniową wycieczkę do Rzymu.')">🗺️ Zaplanuj podróż</button>
+                <button onclick="ustawWiadomosc('Pomóż mi zaplanować podróż z budżetem 2000 zł.')">💰 Zaplanuj budżet</button>
+                <button onclick="ustawWiadomosc('Porównaj Paryż i Rzym jako kierunki podróży.')">🌍 Porównaj miasta</button>
+                <button onclick="ustawWiadomosc('Przygotuj listę rzeczy do spakowania na tygodniowy wyjazd.')">🎒 Lista pakowania</button>
+            </div>
+            <div class="input-area">
+                <textarea id="message" placeholder="Napisz wiadomość..." rows="1"></textarea>
+                <button id="send-button" onclick="sendMessage()">Wyślij ➤</button>
+            </div>
+            <p class="hint">Enter – wyślij | Shift + Enter – nowa linia</p>
+        </main>
     </div>
 
     <script>
-        async function sendMessage() {
-            const input = document.getElementById("message");
-            const chat = document.getElementById("chat");
-            const message = input.value.trim();
-
-            if (message === "") return;
-
-            chat.innerHTML += `<div class="user-message">${message}</div>`;
-            input.value = "";
-
-            const response = await fetch("/chat", {
-                method: "POST",
-                headers: {
-                    "Content-Type": "application/json"
-                },
-                body: JSON.stringify({ message: message })
-            });
-
-            const data = await response.json();
-
-            chat.innerHTML += `<div class="bot-message">${data.response}</div>`;
+        const input = document.getElementById("message");
+        const chat = document.getElementById("chat");
+        const sendButton = document.getElementById("send-button");
+        const conversationList = document.getElementById("conversation-list");
+        function dodajWiadomosc(tresc, typ) {
+            const element = document.createElement("div");
+            element.className = typ + "-message";
+            element.textContent = tresc;
+            chat.appendChild(element);
+            chat.scrollTop = chat.scrollHeight;
         }
-    </script>
 
+        async function sendMessage() {
+            const message = input.value.trim();
+            if (message === "" || sendButton.disabled) return;
+            dodajWiadomosc(message, "user");
+            input.value = "";
+            input.style.height = "auto";
+            sendButton.disabled = true;
+            const loading = document.createElement("div");
+            loading.className = "bot-message";
+            loading.textContent = "AI pisze...";
+            chat.appendChild(loading);
+            chat.scrollTop = chat.scrollHeight;
+            try {
+                const response = await fetch("/chat", {
+                    method: "POST",
+                    headers: {
+                        "Content-Type": "application/json"
+                    },
+                    body: JSON.stringify({
+                        message: message
+                    })
+                });
+                const data = await response.json();
+                loading.remove();
+                if (!response.ok) {
+                    throw new Error(data.response);
+                }
+                dodajWiadomosc(data.response, "bot");
+                await loadConversations();
+
+            } catch (error) {
+                loading.remove();
+                dodajWiadomosc(
+                    error.message || "Nie udało się połączyć z serwerem.",
+                    "bot"
+                );
+            } finally {
+                sendButton.disabled = false;
+                input.focus();
+
+            }
+
+        }
+        input.addEventListener("keydown", function(event) {
+            if (event.key === "Enter" && !event.shiftKey) {
+                event.preventDefault();
+                sendMessage();
+            }
+        });
+        input.addEventListener("input", function() {
+            input.style.height = "auto";
+            input.style.height = input.scrollHeight + "px";
+
+        });
+        function ustawWiadomosc(tresc) {
+            input.value = tresc;
+            input.focus();
+            input.style.height = "auto";
+            input.style.height = input.scrollHeight + "px";
+
+        }
+        async function loadHistory() {
+            try {
+                const response = await fetch("/history");
+                const data = await response.json();
+                chat.innerHTML = "";
+                if (data.history.length === 0) {
+                    dodajWiadomosc(
+                        "Cześć! Jestem Twoim AI Travel Assistant. ✈️ Dokąd chciałabyś się wybrać?",
+                        "bot"
+                    );
+                    return;
+
+                }
+                data.history.forEach(wiadomosc => {
+                    if (wiadomosc.role === "user") {
+                        dodajWiadomosc(wiadomosc.content, "user");
+                    } else {
+                        dodajWiadomosc(wiadomosc.content, "bot");
+                    }
+                });
+            } catch (error) {
+                console.error("Błąd pobierania historii:", error);
+            }
+        }
+        async function loadConversations() {
+            try {
+                const response = await fetch("/conversations");
+                const data = await response.json();
+                conversationList.innerHTML = "";
+                data.conversations.forEach(rozmowa => {
+                    const element = document.createElement("div");
+                    element.className = "conversation-item";
+                    if (rozmowa.id === currentChatId) {
+                        element.classList.add("active");
+                    }
+                    const title = document.createElement("span");
+                    title.textContent = "💬 " + rozmowa.title;
+                    const deleteButton = document.createElement("button");
+                    deleteButton.textContent = "×";
+                    deleteButton.className = "delete-chat";
+                    deleteButton.title = "Usuń rozmowę";
+                    deleteButton.addEventListener("click", function(event) {
+                        event.stopPropagation();
+                        usunRozmowe(rozmowa.id);
+                    });
+                    element.appendChild(title);
+                    element.appendChild(deleteButton);
+                    element.addEventListener("click", function() {
+                        otworzRozmowe(rozmowa.id);
+
+                    });
+                    conversationList.appendChild(element);
+                });
+            } catch (error) {
+                console.error("Błąd pobierania rozmów:", error);
+            }
+        }
+        let currentChatId = null;
+        async function otworzRozmowe(chatId) {
+            try {
+                const response = await fetch("/switch-chat", {
+                    method: "POST",
+                    headers: {
+                        "Content-Type": "application/json"
+                    },
+                    body: JSON.stringify({
+                        chat_id: chatId
+                    })
+                });
+                const data = await response.json();
+                if (!response.ok) {
+                    throw new Error(data.response);
+                }
+                currentChatId = chatId;
+                await loadHistory();
+                await loadConversations();
+            } catch (error) {
+                alert(error.message);
+            }
+        }
+        async function resetChat() {
+            try {
+                const response = await fetch("/reset", {
+                    method: "POST"
+                });
+                const data = await response.json();
+                currentChatId = data.chat_id;
+                await loadHistory();
+                await loadConversations();
+                input.focus();
+            } catch (error) {
+                alert("Nie udało się rozpocząć nowej rozmowy.");
+            }
+        }
+        async function usunRozmowe(chatId) {
+            if (!confirm("Czy na pewno chcesz usunąć tę rozmowę?")) {
+                return;
+            }
+            try {
+                const response = await fetch(
+                    "/conversations/" + chatId,
+                    {
+                        method: "DELETE"
+                    }
+                );
+                if (!response.ok) {
+                    throw new Error("Nie udało się usunąć rozmowy.");
+                }
+                if (chatId === currentChatId) {
+                    currentChatId = null;
+                    await resetChat();
+                } else {
+                    await loadConversations();
+                }
+            } catch (error) {
+                alert(error.message);
+            }
+        }
+        async function startApp() {
+            await loadHistory();
+            const response = await fetch("/history");
+            const data = await response.json();
+            currentChatId = data.chat_id;
+            await loadConversations();
+        }
+        startApp();
+    </script>
 </body>
 </html>
